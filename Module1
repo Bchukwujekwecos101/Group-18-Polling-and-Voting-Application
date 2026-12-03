@@ -1,0 +1,58 @@
+namespace PollingApp;
+public class PollService
+{
+    private List<Poll> polls;
+    private PollRepository repository;
+    private int nextPollId = 1;
+    public PollService(PollRepository repository)
+    {
+        this.repository = repository;
+        polls = repository.Load();
+        foreach (Poll poll in polls)
+            if (poll.PollId >= nextPollId) nextPollId = poll.PollId + 1;
+    }
+    public List<Poll> GetPolls() { return new List<Poll>(polls); }
+    public Poll GetPoll(int id)
+    {
+        foreach (Poll poll in polls)
+            if (poll.PollId == id) return poll;
+        return null;
+    }
+    public string CreatePoll(string question, string[] options)
+    {
+        if (string.IsNullOrWhiteSpace(question)) return "Enter a question.";
+        List<string> cleanOptions = new List<string>();
+        foreach (string text in options)
+        {
+            string option = text.Trim();
+            if (option == "") continue;
+            foreach (string existing in cleanOptions)
+                if (string.Equals(existing, option, StringComparison.OrdinalIgnoreCase))
+                    return "Options must be different.";
+            cleanOptions.Add(option);
+        }
+        if (cleanOptions.Count < 2) return "Enter at least two options.";
+        int id = nextPollId;
+        nextPollId++;
+        Poll poll = new Poll { PollId = id, Question = question.Trim() };
+        foreach (string text in cleanOptions)
+            poll.Options.Add(new VotingOption { OptionId = poll.Options.Count + 1, OptionText = text });
+        polls.Add(poll);
+        try { Save(); }
+        catch (IOException) { polls.Remove(poll); return "Could not save poll."; }
+        catch (UnauthorizedAccessException) { polls.Remove(poll); return "Storage access denied."; }
+        return "Poll created successfully.";
+    }
+    public string DeletePoll(int id)
+    {
+        Poll poll = GetPoll(id);
+        if (poll == null) return "Poll not found.";
+        int index = polls.IndexOf(poll);
+        polls.Remove(poll);
+        try { Save(); }
+        catch (IOException) { polls.Insert(index, poll); return "Could not delete poll."; }
+        catch (UnauthorizedAccessException) { polls.Insert(index, poll); return "Storage access denied."; }
+        return "Poll deleted successfully.";
+    }
+    public void Save() { repository.Save(polls); }
+}
